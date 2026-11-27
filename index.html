@@ -688,14 +688,19 @@ function netFromGross(y,gs){const f=vergiKat(y),asg=VERGI.asgari*f,tav=asg*7.5,a
 function salState(k){let st=null;for(const e of salEntries()){if(e.ay>k&&st)break;const t=Number(e.tutar)||0,b=Number(e.brut)||0,o=Number(e.oran)||0;
   if(b>0)st={mode:"brut",v:b};else if(t>0)st={mode:"net",v:t};else if(o&&st)st={mode:st.mode,v:st.v*(1+o/100)};else if(!st)st={mode:"net",v:S.ayar.maas*(o?1+o/100:1)};if(e.ay>k)break}
   return st||{mode:"net",v:S.ayar.maas}}
-function salaryFor(k){
+function paidSalary(k){
   if(!S.maaslar.length){const z=S.ayar.zamOrani>0?S.ayar.maas*(1+S.ayar.zamOrani/100):(S.ayar.zamliMaas||0);return S.ayar.zamAyi&&z&&k>=S.ayar.zamAyi?z:S.ayar.maas}
   const s=salState(k);if(s.mode==="net")return Math.round(s.v*100)/100;
   const {y,m}=parseKey(k),gs=[];for(let i=0;i<=m;i++){const x=salState(key(y,i));gs.push(x.mode==="brut"?x.v:s.v)}
   return Math.round(netFromGross(y,gs)*100)/100;
 }
+/* the salary used in month k = salary paid the month before (if shifted), unless set by hand for that month */
+const salShift=()=>S.ayar.maasKaydir!==false;
+const salAuto=(k,sh)=>paidSalary((sh===undefined?salShift():sh)?addM(k,-1):k);
+const salManual=k=>{const v=Number((S.ayar.maasAy||{})[k]);return v>0?v:null};
+function salaryFor(k){const m=salManual(k);return m!==null?m:salAuto(k)}
 const grossAt=k=>{const s=salState(k);return s.mode==="brut"?s.v:0};
-function salLevelAt(e){return salaryFor(e.ay)}
+function salLevelAt(e){return paidSalary(e.ay)}
 const mDiff=(a,b)=>{const x=parseKey(a),y=parseKey(b);return (y.y*12+y.m)-(x.y*12+x.m)};
 function fixedRows(){return (S.plan&&S.plan.satirlar)||[]}
 const rowOf=t=>fixedRows().find(x=>x.id===t);
@@ -807,7 +812,7 @@ function renderTable(em,keys){
   const cell=(v,k,extra,rid)=>{const z=Math.abs(v)<.005;return '<td class="'+(z?"zero":"")+'" title="'+tl(v)+'"><button type="button" class="cell-btn" data-k="'+k+'"'+(rid?' data-r="'+rid+'"':'')+'>'+(z?"–":tl0(v))+(extra?'<span class="plus">'+extra+"</span>":"")+"</button></td>"};
   const T=keys.map(k=>totalsFor(k,em));
   let b="<tbody>";
-  b+='<tr class="salary"><td><div class="rlabel">Maaş<small>maaş planına göre</small></div></td>'+sal.map(v=>"<td>"+tl0(v)+"</td>").join("")+'<td class="sum">'+tl0(salSum)+"</td></tr>";
+  b+='<tr class="salary"><td><div class="rlabel">Maaş<small>'+(salShift()?"önceki ayın maaşı":"maaş planına göre")+'</small></div></td>'+sal.map((v,i)=>"<td>"+tl0(v)+(salManual(keys[i])!==null?'<span class="plus">elle</span>':"")+"</td>").join("")+'<td class="sum">'+tl0(salSum)+"</td></tr>";
   const tsum=T.reduce((s,t)=>s+t.total,0);
   b+='<tr class="total"><td><div class="rlabel">Bu ay<small>tüm ödemeler</small></div></td>'+T.map(t=>"<td>"+tl0(t.total)+"</td>").join("")+'<td class="sum">'+tl0(tsum)+"</td></tr>";
   const dd=salSum-tsum;
@@ -1023,11 +1028,23 @@ function openSettings(){
   const rows=es.length?es.map(e=>{const lvl=salLevelAt(e),o=Number(e.oran)||0,t=Number(e.tutar)||0,bg=Number(e.brut)||0,gr=grossAt(e.ay);
     return '<button type="button" class="vrow" data-sal="'+e.id+'"><span class="vn"><span>'+AY[parseKey(e.ay).m]+" "+parseKey(e.ay).y+"’dan itibaren</span><small>"+(bg>0?"Brüt "+tl0(bg)+" ₺":t>0?"Net tutar":"%"+String(o).replace(".",",")+" zam"+(gr?" · brüt "+tl0(gr)+" ₺":""))+(e.not?" · "+esc(e.not):"")+'</small></span><span class="vv">'+tl0(lvl)+" ₺</span></button>"}).join(""):'<div class="state">Henüz maaş bilgisi yok.</div>';
   openOv("Maaş ve ayarlar",'<div class="field"><span class="lab">Maaş bilgilerim</span><div class="list">'+rows+'<button type="button" class="vadd" id="salAdd">+ Yeni maaş bilgisi ekle</button></div><small class="hint">Her bilgi, başlangıç ayından itibaren geçerli. Brüt girersen net maaş, vergi dilimine göre her ay ayrı hesaplanır (yıl içinde düşer). Sağdaki tutar o ayın neti.</small></div>'+
+   '<div class="field"><span class="lab">Borçları hangi maaşla ödüyorsun?</span><div class="seg" role="group"><button type="button" id="shPrev" aria-pressed="'+salShift()+'">Önceki ayın maaşı</button><button type="button" id="shSame" aria-pressed="'+!salShift()+'">Aynı ayın maaşı</button></div><small class="hint" id="shHint"></small></div>'+
+   '<div class="field"><span class="lab">Ay ay maaş</span><div class="list" id="salMonths" style="max-height:320px;overflow-y:auto;grid-auto-rows:max-content;align-content:start"></div><small class="hint">Boş bırakılan ay otomatik hesaplanır (soluk yazan). Bir aya tutar yazarsan o ay için yalnızca o tutar kullanılır; silersen otomatiğe döner.</small></div>'+
    '<div class="field"><label for="ovTaz">Tahmini net tazminat (₺)</label><input id="ovTaz" type="text" inputmode="decimal" value="'+(S.ayar.tazminat?fmt2.format(S.ayar.tazminat):"")+'"></div>'+
    '<div class="field"><label for="ovBitis">Kurtarma dönemi sonu</label><input id="ovBitis" type="month" value="'+(S.ayar.bitisAyi||"")+'"></div>',async()=>{
     const bt=$("ovBitis").value,tr=$("ovTaz").value.trim(),tzv=tr?parseAmt(tr):0;
     if(tr&&(!isFinite(tzv)||tzv<0)){toast("Tazminatı sayı olarak yaz");return false}
-    await S.db.doc("ayarlar/genel").update({bitisAyi:bt||"",tazminat:tzv||0});toast("Kaydedildi");return true});
+    const ma={};for(const inp of document.querySelectorAll("#salMonths input[data-k]")){const r=inp.value.trim();if(!r)continue;const v=parseAmt(r);if(!isFinite(v)||v<=0){toast(kLong(inp.dataset.k)+" için maaşı sayı olarak yaz");return false}ma[inp.dataset.k]=Math.round(v*100)/100}
+    for(const k in (S.ayar.maasAy||{}))if(k<curKey&&!(k in ma))ma[k]=S.ayar.maasAy[k];
+    await S.db.doc("ayarlar/genel").update({bitisAyi:bt||"",tazminat:tzv||0,maasKaydir:sh,maasAy:ma});toast("Kaydedildi");return true});
+  let sh=salShift();
+  const salMonthKeys=()=>{const end=S.ayar.bitisAyi&&S.ayar.bitisAyi>addM(curKey,11)?S.ayar.bitisAyi:addM(curKey,11);const ks=[];for(let k=curKey;k<=end;k=addM(k,1))ks.push(k);return ks};
+  const drawMonths=()=>{const box=$("salMonths"),keep={};box.querySelectorAll("input[data-k]").forEach(i=>keep[i.dataset.k]=i.value);
+    box.innerHTML=salMonthKeys().map(k=>{const man=k in keep?keep[k]:(salManual(k)!==null?fmt2.format(salManual(k)):"");const src=sh?addM(k,-1):k;
+      return '<div class="vrow" style="cursor:default;min-height:0;padding-block:8px"><span class="vn"><span>'+kLong(k)+'</span><small>'+(sh?AY[parseKey(src).m]+" maaşı":"Bu ayın maaşı")+(salManual(k)!==null?" · elle girildi":"")+'</small></span><input data-k="'+k+'" type="text" inputmode="decimal" placeholder="'+tl0(salAuto(k,sh))+'" value="'+esc(man)+'" aria-label="'+kLong(k)+' maaşı" style="width:8.5em;text-align:right;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px"></div>'}).join("");
+    $("shPrev").setAttribute("aria-pressed",sh);$("shSame").setAttribute("aria-pressed",!sh);
+    $("shHint").textContent=sh?"Örn. Ocak borçlarını Aralık'ta yatan maaşla ödersin; zam bir ay sonra yansır.":"Her ayın borcu o ay yatan maaşla karşılaştırılır."};
+  $("shPrev").onclick=()=>{sh=true;drawMonths()};$("shSame").onclick=()=>{sh=false;drawMonths()};drawMonths();
   $("ovBody").onclick=e=>{if(e.target.closest("#salAdd")){editSalary(null);return}const r=e.target.closest("[data-sal]");if(r)editSalary(S.maaslar.find(x=>x.id===r.dataset.sal))};
 }
 function editSalary(e){
@@ -1048,7 +1065,7 @@ function editSalary(e){
     const body={ay,tutar:mode==="tutar"?v:0,brut:mode==="brut"?v:0,oran:mode==="oran"?v:0,not};
     if(isNew)await S.db.collection("maaslar").add(body);else await S.db.doc("maaslar/"+e.id).set(body);
     toast("Maaş bilgisi kaydedildi");setTimeout(openSettings,60);return true});
-  const prevLevel=()=>{const ay=$("sAy").value||e.ay;const others=S.maaslar.filter(x=>x.id!==e.id&&x.ay<ay);if(!others.length)return S.ayar.maas;const keep=S.maaslar;S.maaslar=others;const v=salaryFor(ay);S.maaslar=keep;return v};
+  const prevLevel=()=>{const ay=$("sAy").value||e.ay;const others=S.maaslar.filter(x=>x.id!==e.id&&x.ay<ay);if(!others.length)return S.ayar.maas;const keep=S.maaslar;S.maaslar=others;const v=paidSalary(ay);S.maaslar=keep;return v};
   const upd=()=>{$("sB").setAttribute("aria-pressed",mode==="brut");$("sT").setAttribute("aria-pressed",mode==="tutar");$("sO").setAttribute("aria-pressed",mode==="oran");$("sValL").textContent=mode==="tutar"?"Aylık net maaş (₺)":mode==="brut"?"Aylık brüt maaş (₺)":"Zam oranı (%)";
     const v=parseAmt($("sVal").value),p=prevLevel();
     if(mode==="brut"){const ay=$("sAy").value||e.ay,y=parseKey(ay).y;if(!isFinite(v)||v<=0){$("sPrev").textContent="Bordrondaki ya da SGK hizmet dökümündeki brüt tutarı yaz.";return}
@@ -1441,7 +1458,7 @@ fillTargets();resetForm();show(location.hash==="#odemeler"||location.hash==="#ha
   const db=await fzConnect();
   if(!db){$("tblWrap").innerHTML='<div class="state">Plan verileri bu görünümde açılamadı. Sayfayı claude.ai üzerinden, oturum açıkken aç.</div>';$("list").innerHTML='<div class="list"><div class="state">Ödemeler bu görünümde açılamadı.</div></div>';$("cards").innerHTML='<div class="mcard"><div class="state">Plan verileri bu görünümde açılamadı.</div></div>';return}
   S.db=db;
-  db.doc("ayarlar/genel").onSnapshot(s=>{if(s.exists){const v=s.data();S.ayar={maas:Number(v.maas)||83000,kesimGunu:Number(v.kesimGunu)||2,zamAyi:v.zamAyi||"",zamOrani:Number(v.zamOrani)||0,zamliMaas:Number(v.zamliMaas)||0,bitisAyi:v.bitisAyi||"",tazminat:Number(v.tazminat)||0,etiketler:Array.isArray(v.etiketler)?v.etiketler:[]}}syncTarget();if($("fTag").value!=="__new")fillTags($("fTag").value);render()},()=>{});
+  db.doc("ayarlar/genel").onSnapshot(s=>{if(s.exists){const v=s.data();S.ayar={maas:Number(v.maas)||83000,kesimGunu:Number(v.kesimGunu)||2,zamAyi:v.zamAyi||"",zamOrani:Number(v.zamOrani)||0,zamliMaas:Number(v.zamliMaas)||0,bitisAyi:v.bitisAyi||"",tazminat:Number(v.tazminat)||0,maasKaydir:v.maasKaydir!==false,maasAy:(v.maasAy&&typeof v.maasAy==="object")?v.maasAy:{},etiketler:Array.isArray(v.etiketler)?v.etiketler:[]}}syncTarget();if($("fTag").value!=="__new")fillTags($("fTag").value);render()},()=>{});
   db.doc("plan/odemeler").onSnapshot(s=>{S.plan=s.exists?s.data():{satirlar:[]};S.loaded.plan=true;render()},()=>{S.loaded.plan=true;render()});
   db.collection("varliklar").onSnapshot(q=>{S.vars=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>(a.sira||99)-(b.sira||99)||(a.ad||"").localeCompare(b.ad||"","tr"));S.loaded.vars=true;renderVar()},()=>{S.loaded.vars=true;renderVar()});
   db.doc("fiyatlar/altin").onSnapshot(s=>{S.fiyat=s.exists?s.data():{};renderVar()},()=>{});
