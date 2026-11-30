@@ -329,7 +329,8 @@ main .wrap>*,.chart-box{min-width:0}
 .viewer img{max-width:100%;max-height:65vh;display:block}
 .viewer iframe{width:100%;height:65vh;border:0;background:#fff}
 .sheet.wide{width:min(760px,100%)}
-.filters{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (max-width:640px){.filters{grid-template-columns:1fr 1fr}#flKindF{grid-column:1/-1}}
 .filters select{padding:8px 10px}
 
 /* Phone month cards */
@@ -524,7 +525,7 @@ main .wrap>*,.chart-box{min-width:0}
       </div>
       <div style="display:grid;gap:12px;min-width:0">
         <div class="sec-head"><h2 id="listTitle">Ödemeler</h2></div>
-        <div class="filters"><div class="field"><label for="flBank">Banka</label><select id="flBank"></select></div><div class="field"><label for="flSrc">Kaynak</label><select id="flSrc"></select></div></div>
+        <div class="filters"><div class="field" id="flKindF"><label for="flKind">İşlem</label><select id="flKind"><option value="">Tümü</option><option value="harcama">Harcamalar</option><option value="odeme">Ödemeler</option></select></div><div class="field"><label for="flBank">Banka</label><select id="flBank"></select></div><div class="field"><label for="flSrc">Kaynak</label><select id="flSrc"></select></div></div>
         <div class="months" id="months"></div>
         <div id="list"><div class="list"><div class="state">Ödemeler yükleniyor…</div></div></div>
       </div>
@@ -1280,14 +1281,15 @@ function arm(btn,label){if(btn.classList.contains("armed"))return true;btn.class
 const SRC_LBL={hesap:"Ana hesap",ana:"Ana kart",sanal:"Sanal kart",avans:"Avans hesap",taksitli:"Taksitli avans",kredi:"Kredi",diger:"Diğer"};
 function srcOf(c){const rr=rowOf(c.t),tp=rr?tipOf(rr):(c.t==="kart"?"kart":"diger");return tp==="kart"?(c.h.kart==="sanal"?"sanal":"ana"):tp}
 const bankOf=c=>{const rr=rowOf(c.t);return rr&&rr.banka?rr.banka:""};
-function passF(c){return (!S.fBank||bankOf(c)===S.fBank)&&(!S.fSrc||srcOf(c)===S.fSrc)}
+const kindOf=c=>c.h.islem==="odeme"?"odeme":"harcama";
+function passF(c){return (!S.fKind||kindOf(c)===S.fKind)&&(!S.fBank||bankOf(c)===S.fBank)&&(!S.fSrc||srcOf(c)===S.fSrc)}
 function fillFilters(all){
   const banks=[...new Set(all.map(bankOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"tr"));
   const srcs=Object.keys(SRC_LBL).filter(k=>all.some(c=>srcOf(c)===k));
   if(S.fBank&&!banks.includes(S.fBank))banks.push(S.fBank);if(S.fSrc&&!srcs.includes(S.fSrc))srcs.push(S.fSrc);
   $("flBank").innerHTML='<option value="">Tüm bankalar</option>'+banks.map(b=>'<option value="'+esc(b)+'">'+esc(b)+"</option>").join("");
   $("flSrc").innerHTML='<option value="">Tüm kaynaklar</option>'+srcs.map(k=>'<option value="'+k+'">'+SRC_LBL[k]+"</option>").join("");
-  $("flBank").value=S.fBank||"";$("flSrc").value=S.fSrc||"";
+  $("flBank").value=S.fBank||"";$("flSrc").value=S.fSrc||"";$("flKind").value=S.fKind||"";
 }
 function dayHead(t,v,n){const [y,m,d]=t.split("-").map(Number);const dt=new Date(y,m-1,d);return '<div class="dayh"><span>'+d+' '+AY[m-1]+' '+y+' · '+GUN[dt.getDay()]+'<small>'+n+' işlem</small></span><b class="'+(v<0?'ref':'')+'">'+sgn2(v)+'</b></div>'}
 const sgn2=v=>Math.abs(v)<.005?tl(0):(v>0?"−":"+")+tl(Math.abs(v));
@@ -1301,7 +1303,7 @@ function renderList(em,keys){
   $("listTitle").textContent=kLong(S.selMonth)+" işlemleri";
   if(S._msc!==S.selMonth){S._msc=S.selMonth;requestAnimationFrame(()=>{const box=$("months"),ch=box.querySelector('[aria-pressed="true"]');if(ch)box.scrollLeft=Math.max(0,ch.offsetLeft-box.offsetLeft-4)})}
   const allM=em[S.selMonth]||[];fillFilters(allM);
-  const fOn=!!(S.fBank||S.fSrc);
+  const fOn=!!(S.fBank||S.fSrc||S.fKind);
   const items=allM.filter(passF).sort((a,b)=>a.h.tarih<b.h.tarih?1:a.h.tarih>b.h.tarih?-1:(a.h.id<b.h.id?1:-1));
   if(!items.length){$("list").innerHTML='<div class="list"><div class="state">'+(fOn&&allM.length?"Bu filtreye uyan kayıt yok. "+'<button type="button" class="vadd" data-fclear="1" style="padding:0;min-height:0">Filtreyi temizle</button>':"Bu aya eklenmiş harcama ya da ödeme yok. Formdan ekleyebilirsin.")+"</div></div>";return}
   const by={};let tot=0;
@@ -1421,8 +1423,8 @@ $("fAy").addEventListener("input",()=>{$("fAy").dataset.touched="1";updatePrevie
 $("fTarget").addEventListener("change",()=>{delete $("fAy").dataset.touched;syncTarget()});
 $("fCancel").onclick=()=>{resetForm();render()};
 $("months").onclick=e=>{const b=e.target.closest("[data-m]");if(b){S.selMonth=b.dataset.m;render()}};
-$("flBank").onchange=()=>{S.fBank=$("flBank").value;render()};$("flSrc").onchange=()=>{S.fSrc=$("flSrc").value;render()};
-$("list").onclick=async e=>{if(e.target.closest("[data-fclear]")){S.fBank="";S.fSrc="";render();return}
+$("flBank").onchange=()=>{S.fBank=$("flBank").value;render()};$("flSrc").onchange=()=>{S.fSrc=$("flSrc").value;render()};$("flKind").onchange=()=>{S.fKind=$("flKind").value;render()};
+$("list").onclick=async e=>{if(e.target.closest("[data-fclear]")){S.fBank="";S.fSrc="";S.fKind="";render();return}
   const c=e.target.closest("[data-clearall]");
   if(c){if(!arm(c,"Emin misin? Tekrar dokun"))return;c.disabled=true;if(S.editId)resetForm();await clearMonth(S.selMonth);return}
   const b=e.target.closest("[data-id]");if(b)quickEdit(b.dataset.id)};
