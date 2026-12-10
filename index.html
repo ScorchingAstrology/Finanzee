@@ -528,6 +528,7 @@ main .wrap>*,.chart-box{min-width:0}
         <div class="sec-head"><h2 id="listTitle">Ödemeler</h2><button type="button" class="btn" id="kapBtn">Bu ayı kapat</button></div>
         <div class="filters"><div class="field" id="flKindF"><label for="flKind">İşlem</label><select id="flKind"><option value="">Tümü</option><option value="harcama">Harcamalar</option><option value="odeme">Ödemeler</option></select></div><div class="field"><label for="flBank">Banka</label><select id="flBank"></select></div><div class="field"><label for="flSrc">Kaynak</label><select id="flSrc"></select></div></div>
         <div class="months" id="months"></div>
+        <button type="button" class="vadd" id="kapShow" hidden style="padding:0;min-height:32px;justify-self:start"></button>
         <div class="preview" id="kapNote" hidden></div>
         <div id="list"><div class="list"><div class="state">Ödemeler yükleniyor…</div></div></div>
       </div>
@@ -668,7 +669,7 @@ const tl=v=>fmt2.format(v)+" ₺";
 const tl0=v=>fmt0.format(Math.round(v));
 const $=id=>document.getElementById(id);
 
-const S={db:null,plan:null,ayar:{maas:83000,kesimGunu:2,zamAyi:"2027-01",zamOrani:28.4,zamliMaas:0,bitisAyi:"2027-11",tazminat:0},kind:"harcama",harc:[],gun:[],vars:[],maaslar:[],gelir:[],evrak:[],files:null,fiyat:{},loaded:{plan:false,harc:false,gun:false,vars:false},offset:0,selMonth:null,editId:null,card:"ana"};
+const S={raw:{},db:null,plan:null,ayar:{maas:83000,kesimGunu:2,zamAyi:"2027-01",zamOrani:28.4,zamliMaas:0,bitisAyi:"2027-11",tazminat:0},kind:"harcama",harc:[],gun:[],vars:[],maaslar:[],gelir:[],evrak:[],files:null,fiyat:{},loaded:{plan:false,harc:false,gun:false,vars:false},offset:0,selMonth:null,editId:null,card:"ana"};
 
 const key=(y,m)=>y+"-"+String(m+1).padStart(2,"0");
 const parseKey=k=>{const [y,m]=k.split("-").map(Number);return {y,m:m-1}};
@@ -1043,6 +1044,7 @@ function openSettings(){
   openOv("Maaş ve ayarlar",'<div class="field"><span class="lab">Maaş bilgilerim</span><div class="list">'+rows+'<button type="button" class="vadd" id="salAdd">+ Yeni maaş bilgisi ekle</button></div><small class="hint">Her bilgi, başlangıç ayından itibaren geçerli. Brüt girersen net maaş, vergi dilimine göre her ay ayrı hesaplanır (yıl içinde düşer). Sağdaki tutar o ayın neti.</small></div>'+
    '<div class="field"><span class="lab">Borçları hangi maaşla ödüyorsun?</span><div class="seg" role="group"><button type="button" id="shPrev" aria-pressed="'+salShift()+'">Önceki ayın maaşı</button><button type="button" id="shSame" aria-pressed="'+!salShift()+'">Aynı ayın maaşı</button></div><small class="hint" id="shHint"></small></div>'+
    '<div class="field"><span class="lab">Ay ay maaş</span><div class="list" id="salMonths" style="max-height:320px;overflow-y:auto;grid-auto-rows:max-content;align-content:start"></div><small class="hint">Boş bırakılan ay otomatik hesaplanır (soluk yazan). Bir aya tutar yazarsan o ay için yalnızca o tutar kullanılır; silersen otomatiğe döner.</small></div>'+
+   '<div class="field"><span class="lab">Yedek ve aktarma</span><div class="btns">'+(CAN_DL?'<button type="button" class="btn" id="bakDl">Yedek indir</button>':"")+'<button type="button" class="btn" id="bakUp">Yedekten yükle</button></div><input type="file" id="bakFile" accept=".json,application/json" hidden><small class="hint">'+(CAN_DL?"Yedek indir, tüm verilerini (evraklar hariç) bir dosyaya kaydeder. Bu dosyayı Claude’daki Finanzee’de “Yedekten yükle” ile açarsan veriler oraya aktarılır.":"Sitedeki Finanzee’den indirdiğin yedek dosyasını seç; buradaki veriler onunla değiştirilir (evraklar hariç).")+'</small></div>'+
    '<div class="field"><label for="ovTaz">Tahmini net tazminat (₺)</label><input id="ovTaz" type="text" inputmode="decimal" value="'+(S.ayar.tazminat?fmt2.format(S.ayar.tazminat):"")+'"></div>'+
    '<div class="field"><label for="ovBitis">Kurtarma dönemi sonu</label><input id="ovBitis" type="month" value="'+(S.ayar.bitisAyi||"")+'"></div>',async()=>{
     const bt=$("ovBitis").value,tr=$("ovTaz").value.trim(),tzv=tr?parseAmt(tr):0;
@@ -1050,6 +1052,7 @@ function openSettings(){
     const ma={};for(const inp of document.querySelectorAll("#salMonths input[data-k]")){const r=inp.value.trim();if(!r)continue;const v=parseAmt(r);if(!isFinite(v)||v<=0){toast(kLong(inp.dataset.k)+" için maaşı sayı olarak yaz");return false}ma[inp.dataset.k]=Math.round(v*100)/100}
     for(const k in (S.ayar.maasAy||{}))if(k<curKey&&!(k in ma))ma[k]=S.ayar.maasAy[k];
     await saveAyar({bitisAyi:bt||"",tazminat:tzv||0,maasKaydir:sh,maasAy:ma});toast("Kaydedildi");return true});
+  bindBackup();
   let sh=salShift();
   const salMonthKeys=()=>{const end=S.ayar.bitisAyi&&S.ayar.bitisAyi>addM(curKey,11)?S.ayar.bitisAyi:addM(curKey,11);const ks=[];for(let k=curKey;k<=end;k=addM(k,1))ks.push(k);return ks};
   const drawMonths=()=>{const box=$("salMonths"),keep={};box.querySelectorAll("input[data-k]").forEach(i=>keep[i.dataset.k]=i.value);
@@ -1229,6 +1232,28 @@ async function evShare(d){
 }
 
 /* close a month: clear what is owed in it, optionally carry a remainder to the next month */
+/* backup: export all data (except documents) to a JSON file, import it back (replaces) */
+const CAN_DL=typeof fzMakeDb==="function";
+const BAK_COLS=["harcamalar","maaslar","varliklar","ekgelir","gunluk"];
+function backupDocs(){const d={};for(const c of BAK_COLS)for(const [id,v] of (S.raw[c]||[]))d[c+"/"+id]=v;if(S.plan)d["plan/odemeler"]=S.plan;if(S.ayarRaw)d["ayarlar/genel"]=S.ayarRaw;if(S.fiyat&&Object.keys(S.fiyat).length)d["fiyatlar/altin"]=S.fiyat;return d}
+function bindBackup(){
+  const dl=$("bakDl");if(dl)dl.onclick=()=>{const blob=new Blob([JSON.stringify({uygulama:"finanzee",surum:1,tarih:new Date().toISOString(),docs:backupDocs()})],{type:"application/json"});const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="finanzee-yedek-"+iso(today)+".json";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);toast("Yedek indirildi")};
+  $("bakUp").onclick=()=>$("bakFile").click();
+  $("bakFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;let j;try{j=JSON.parse(await f.text())}catch(err){toast("Dosya okunamadı");return}
+    if(!j||j.uygulama!=="finanzee"||!j.docs||typeof j.docs!=="object"){toast("Bu bir Finanzee yedeği değil");return}
+    const docs=j.docs,cnt=c=>Object.keys(docs).filter(k=>k.startsWith(c+"/")).length;
+    const dt=j.tarih?new Date(j.tarih):null;
+    openOv("Yedekten yükle",'<div class="preview">'+(dt&&!isNaN(dt)?"Yedek tarihi: <b>"+dt.getDate()+" "+AY[dt.getMonth()]+" "+dt.getFullYear()+" "+String(dt.getHours()).padStart(2,"0")+":"+String(dt.getMinutes()).padStart(2,"0")+"</b><br>":"")+cnt("harcamalar")+" harcama/ödeme · "+cnt("maaslar")+" maaş bilgisi · "+cnt("varliklar")+" varlık · "+cnt("ekgelir")+" ek gelir · "+cnt("gunluk")+" günlük borç kaydı"+(docs["plan/odemeler"]?" · banka ve ürün planı":"")+'</div><p class="hint">Buradaki veriler bu yedekle <b>değiştirilecek</b>. Evraklar aktarılmaz, olduğu gibi kalır.</p>',async()=>{importBackup(docs);return true})};
+}
+async function importBackup(docs){
+  if(!docs||!S.db)return;
+  const paths=Object.keys(docs).filter(p=>/^(harcamalar|maaslar|varliklar|ekgelir|gunluk)\/[^/]+$|^(plan\/odemeler|ayarlar\/genel|fiyatlar\/altin)$/.test(p));
+  const del=[];for(const c of BAK_COLS)for(const [id] of (S.raw[c]||[]))if(!(c+"/"+id in docs))del.push(c+"/"+id);
+  const tot=paths.length+del.length;let i=0;const tick=()=>{i++;if(i%10===0||i===tot)toast("Aktarılıyor… "+i+"/"+tot)};
+  try{for(const p of del){await S.db.doc(p).delete();tick()}
+    for(const p of paths){await S.db.doc(p).set(docs[p]);tick()}
+    toast("Aktarma bitti: "+paths.length+" kayıt")}catch(err){writeErr(err)}
+}
 /* nested maps (kapanis, maasAy) must be replaced whole, so write the full settings doc */
 function saveAyar(ch){return S.db.doc("ayarlar/genel").set(Object.assign({},S.ayarRaw||{},ch))}
 function closeMonth(k){
@@ -1330,8 +1355,11 @@ function renderList(em,keys){
   if(!S.selMonth)S.selMonth=stK;
   let months=[addM(stK,-1)];for(let i=0;i<12;i++)months.push(addM(stK,i));
   if(!months.includes(S.selMonth))months=[S.selMonth,...months].sort();
+  const closedIn=months.filter(isClosed);
+  if(!S.showClosed){months=months.filter(k=>!isClosed(k));if(isClosed(S.selMonth))S.selMonth=months.find(k=>k>=S.selMonth)||months[0]}
   $("months").innerHTML=months.map(k=>{const t=(em[k]||[]).filter(passF).reduce((s,c)=>s+c.amt,0);const {y,m}=parseKey(k);return '<button type="button" class="mchip" data-m="'+k+'" aria-pressed="'+(k===S.selMonth)+'"><span>'+AYK[m]+" "+y+"</span><b>"+sgn0(t)+" ₺</b></button>"}).join("");
   $("listTitle").textContent=kLong(S.selMonth)+" işlemleri";
+  $("kapShow").hidden=!closedIn.length;$("kapShow").textContent=S.showClosed?"Kapatılan ayları gizle":"Kapatılan aylar ("+closedIn.length+")";
   if(S._msc!==S.selMonth){S._msc=S.selMonth;requestAnimationFrame(()=>{const box=$("months"),ch=box.querySelector('[aria-pressed="true"]');if(ch)box.scrollLeft=Math.max(0,ch.offsetLeft-box.offsetLeft-4)})}
   {const kc=isClosed(S.selMonth),kd=kc?(S.ayar.kapanis[S.selMonth].devir||{}):{},dt=Object.values(kd).reduce((a,v)=>a+(Number(v)||0),0),inc=(em[S.selMonth]||[]).filter(c=>c.syn&&c.amt>0).reduce((a,c)=>a+c.amt,0);
    $("kapBtn").textContent=kc?"Kapanışı düzenle":"Bu ayı kapat";$("kapBtn").classList.toggle("primary",!kc);
@@ -1457,6 +1485,7 @@ $("fDate").addEventListener("input",()=>{if(!$("fAy").dataset.touched)$("fAy").v
 $("fAy").addEventListener("input",()=>{$("fAy").dataset.touched="1";updatePreview()});
 $("fTarget").addEventListener("change",()=>{delete $("fAy").dataset.touched;syncTarget()});
 $("fCancel").onclick=()=>{resetForm();render()};
+$("kapShow").onclick=()=>{S.showClosed=!S.showClosed;render()};
 $("kapBtn").onclick=()=>{if(S.db&&S.selMonth)closeMonth(S.selMonth)};
 $("months").onclick=e=>{const b=e.target.closest("[data-m]");if(b){S.selMonth=b.dataset.m;render()}};
 $("flBank").onchange=()=>{S.fBank=$("flBank").value;render()};$("flSrc").onchange=()=>{S.fSrc=$("flSrc").value;render()};$("flKind").onchange=()=>{S.fKind=$("flKind").value;render()};
@@ -1498,14 +1527,14 @@ fillTargets();resetForm();show(location.hash==="#odemeler"||location.hash==="#ha
   S.db=db;
   db.doc("ayarlar/genel").onSnapshot(s=>{if(s.exists){const v=s.data();S.ayarRaw=v;S.ayar={maas:Number(v.maas)||83000,kesimGunu:Number(v.kesimGunu)||2,zamAyi:v.zamAyi||"",zamOrani:Number(v.zamOrani)||0,zamliMaas:Number(v.zamliMaas)||0,bitisAyi:v.bitisAyi||"",tazminat:Number(v.tazminat)||0,maasKaydir:v.maasKaydir!==false,maasAy:(v.maasAy&&typeof v.maasAy==="object")?v.maasAy:{},kapanis:(v.kapanis&&typeof v.kapanis==="object")?v.kapanis:{},etiketler:Array.isArray(v.etiketler)?v.etiketler:[]}}syncTarget();if($("fTag").value!=="__new")fillTags($("fTag").value);render()},()=>{});
   db.doc("plan/odemeler").onSnapshot(s=>{S.plan=s.exists?s.data():{satirlar:[]};S.loaded.plan=true;render()},()=>{S.loaded.plan=true;render()});
-  db.collection("varliklar").onSnapshot(q=>{S.vars=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>(a.sira||99)-(b.sira||99)||(a.ad||"").localeCompare(b.ad||"","tr"));S.loaded.vars=true;renderVar()},()=>{S.loaded.vars=true;renderVar()});
+  db.collection("varliklar").onSnapshot(q=>{S.raw["varliklar"]=q.docs.map(d=>[d.id,d.data()]);S.vars=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>(a.sira||99)-(b.sira||99)||(a.ad||"").localeCompare(b.ad||"","tr"));S.loaded.vars=true;renderVar()},()=>{S.loaded.vars=true;renderVar()});
   db.doc("fiyatlar/altin").onSnapshot(s=>{S.fiyat=s.exists?s.data():{};renderVar()},()=>{});
   db.collection("evrak").onSnapshot(q=>{S.evrak=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>(b.tarih||"")<(a.tarih||"")?-1:(b.tarih||"")>(a.tarih||"")?1:((b.eklendi||"")<(a.eklendi||"")?-1:1));S.loaded.evrak=true;renderEvr()},()=>{S.loaded.evrak=true;renderEvr()});
   makeFiles().then(f=>{S.files=f}).catch(()=>{});
-  db.collection("ekgelir").onSnapshot(q=>{S.gelir=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>a.tarih<b.tarih?1:-1);S.loaded.gelir=true;renderVar()},()=>{S.loaded.gelir=true;renderVar()});
-  db.collection("maaslar").onSnapshot(q=>{S.maaslar=q.docs.map(d=>Object.assign({id:d.id},d.data()));render()},()=>{});
-  db.collection("gunluk").onSnapshot(q=>{S.gun=q.docs.map(d=>({id:d.id,borc:Number(d.data().borc)||0})).sort((a,b)=>a.id<b.id?-1:1);S.loaded.gun=true;render()},()=>{S.loaded.gun=true;render()});
-  db.collection("harcamalar").onSnapshot(q=>{S.harc=q.docs.map(d=>Object.assign({id:d.id},d.data()));S.loaded.harc=true;render()},()=>{S.loaded.harc=true;render()});
+  db.collection("ekgelir").onSnapshot(q=>{S.raw["ekgelir"]=q.docs.map(d=>[d.id,d.data()]);S.gelir=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>a.tarih<b.tarih?1:-1);S.loaded.gelir=true;renderVar()},()=>{S.loaded.gelir=true;renderVar()});
+  db.collection("maaslar").onSnapshot(q=>{S.raw["maaslar"]=q.docs.map(d=>[d.id,d.data()]);S.maaslar=q.docs.map(d=>Object.assign({id:d.id},d.data()));render()},()=>{});
+  db.collection("gunluk").onSnapshot(q=>{S.raw["gunluk"]=q.docs.map(d=>[d.id,d.data()]);S.gun=q.docs.map(d=>({id:d.id,borc:Number(d.data().borc)||0})).sort((a,b)=>a.id<b.id?-1:1);S.loaded.gun=true;render()},()=>{S.loaded.gun=true;render()});
+  db.collection("harcamalar").onSnapshot(q=>{S.raw["harcamalar"]=q.docs.map(d=>[d.id,d.data()]);S.harc=q.docs.map(d=>Object.assign({id:d.id},d.data()));S.loaded.harc=true;render()},()=>{S.loaded.harc=true;render()});
 })();
 })();
 </script>
