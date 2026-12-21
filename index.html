@@ -247,6 +247,9 @@ main .wrap>*,.chart-box{min-width:0}
 
 /* Banks */
 .bdel{border:0;background:none;color:var(--muted);font-weight:700;font-size:.8rem;padding:4px 8px;border-radius:999px}
+.bdot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:0}
+.cpick{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cpick input[type=color]{width:56px;height:40px;padding:2px;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
 .bdel:hover{background:var(--over-soft);color:var(--over)}
 .bdel.armed{background:var(--over);color:#fff}
 .btip{display:inline-block;font-size:.7rem;font-weight:800;padding:1px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);margin-right:6px}
@@ -1003,7 +1006,7 @@ function remaining(r,em){let s=0;for(const k of allKeys(em))if(k>=curKey)s+=rowA
 function renderBanks(em){
   const banks=bankList();
   $("banks").innerHTML=banks.length?banks.map(b=>{const rows=visRows().filter(r=>r.banka===b);const tot=rows.reduce((s,r)=>s+remaining(r,em),0);
-    return '<div class="vcard"><div class="vh"><h3>'+esc(b)+'</h3><span style="display:flex;gap:6px;align-items:center"><b>'+tl0(tot)+' ₺</b><button type="button" class="bdel" data-bdel="'+esc(b)+'">Bankayı sil</button></span></div>'+
+    return '<div class="vcard"><div class="vh"><h3>'+(bankClr(b)?'<span class="bdot" style="background:'+bankClr(b)+'"></span>':"")+esc(b)+'</h3><span style="display:flex;gap:6px;align-items:center"><b>'+tl0(tot)+' ₺</b><button type="button" class="bdel" data-bcol="'+esc(b)+'">Renk</button><button type="button" class="bdel" data-bdel="'+esc(b)+'">Bankayı sil</button></span></div>'+
      (rows.length?rows.map(r=>{const t=tipOf(r),rem=remaining(r,em);return '<button type="button" class="vrow" data-row="'+r.id+'"><span class="vn"><span><span class="btip'+(t==="kart"?" kart":"")+'">'+BTYPES[t]+"</span>"+esc(r.ad)+"</span><small>"+(t==="kart"||t==="hesap"&&!Object.keys(r.aylar||{}).length?"Harcamalardan hesaplanır":rowSummary(r))+(()=>{const fi=faizInfo(r,em);return fi?" · bugüne kadar faiz +"+tl0(fi.amt)+" ₺ ("+fi.days+" gün)":""})()+'</small></span><span class="vv'+(rem?"":" z")+'">'+(rem?tl0(rem)+" ₺":"–")+"</span></button>"}).join(""):'<div class="state">Henüz ürün yok.</div>')+
      '<button type="button" class="vadd" data-badd="'+esc(b)+'">+ Ürün ekle (kredi, kart, avans…)</button></div>'}).join(""):'<div class="vcard"><div class="state">Henüz banka yok. “+ Banka ekle” ile başla.</div></div>';
 }
@@ -1014,12 +1017,14 @@ function rowSummary(r){const ks=Object.keys(r.aylar||{}).sort();if(!ks.length)re
 const newId=p=>p+"-"+Math.random().toString(36).slice(2,8);
 async function savePlan(mut){const p=JSON.parse(JSON.stringify(S.plan||{satirlar:[]}));p.satirlar=p.satirlar||[];p.bankalar=bankList();mut(p);await S.db.doc("plan/odemeler").set(p)}
 function addBank(){
-  openOv("Banka ekle",'<div class="field"><label for="bName">Banka adı</label><input id="bName" type="text" maxlength="40" placeholder="Örn. Ziraat"></div><div class="field"><span class="lab">Bu bankada kullandıkların</span><div class="checks">'+Object.entries(BTYPES).filter(([k])=>k!=="diger"&&k!=="taksitli").map(([k,l])=>'<label><input type="checkbox" value="'+k+'">'+l+"</label>").join("")+'</div></div><p class="hint">Taksit tutarlarını banka eklendikten sonra ürüne dokunarak girersin.</p>',async()=>{
+  openOv("Banka ekle",'<div class="field"><label for="bName">Banka adı</label><input id="bName" type="text" maxlength="40" placeholder="Örn. Ziraat"></div><div class="field"><span class="lab">Bu bankada kullandıkların</span><div class="checks">'+Object.entries(BTYPES).filter(([k])=>k!=="diger"&&k!=="taksitli").map(([k,l])=>'<label><input type="checkbox" value="'+k+'">'+l+"</label>").join("")+'</div></div>'+colorField("")+'<p class="hint">Taksit tutarlarını banka eklendikten sonra ürüne dokunarak girersin.</p>',async()=>{
     const name=$("bName").value.trim();if(!name){toast("Banka adını yaz");return false}
     if(bankList().some(b=>b.toLocaleLowerCase("tr")===name.toLocaleLowerCase("tr"))){toast("Bu banka zaten var");return false}
     const picks=[...$("ovBody").querySelectorAll("input[type=checkbox]:checked")].map(i=>i.value);
     await savePlan(p=>{p.bankalar.push(name);for(const t of picks)p.satirlar.push({id:newId(t),ad:BTYPES[t],banka:name,tip:t,aylar:{}})});
+    const c=pickedColor();if(c){const o=Object.assign({},S.ayar.bankRenk||{});o[name]=c;await saveAyar({bankRenk:o});S.ayar.bankRenk=o}
     toast(name+" eklendi");return true});
+  bindColorField(()=>$("bName").value.trim()||"Banka");$("bName").addEventListener("input",()=>bindColorField.prev&&bindColorField.prev());
 }
 function editRow(r,bank){
   const isNew=!r;const t0=r?tipOf(r):"kredi";
@@ -1360,6 +1365,20 @@ const SRC_LBL={hesap:"Ana hesap",ana:"Ana kart",sanal:"Sanal kart",avans:"Avans 
 function srcOf(c){const rr=rowOf(c.t),tp=rr?tipOf(rr):(c.t==="kart"?"kart":"diger");return tp==="kart"?(c.h.kart==="sanal"?"sanal":"ana"):tp}
 const bankOf=c=>{const rr=rowOf(c.t);return rr&&rr.banka?rr.banka:""};
 const kindOf=c=>c.h.islem==="odeme"?"odeme":"harcama";
+const bankClr=b=>{const c=((S.ayar&&S.ayar.bankRenk)||{})[b];return /^#[0-9a-f]{6}$/i.test(c||"")?c:""};
+const inkOn=h=>{const n=parseInt(h.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;return (r*299+g*587+b*114)/1000>150?"#2A1A10":"#FFFFFF"};
+const bankTagC=(b,c)=>'<span class="tag bank"'+(c?' style="background:'+c+';border-color:'+c+';color:'+inkOn(c)+'"':"")+'>'+esc(b)+"</span>";
+const bankTag=b=>bankTagC(b,bankClr(b));
+/* bank tag colour: picked in the bank's add popup or its "Renk" button */
+function colorField(c){return '<div class="field"><span class="lab">Etiket rengi</span><div class="cpick"><input type="color" id="bCol" value="'+(c||"#7445b0")+'" data-set="'+(c?"1":"")+'" aria-label="Banka etiket rengi"><span id="bColPrev"></span><button type="button" class="bdel" id="bColX">Renksiz</button></div><small class="hint">Ekle / düzenle listesinde bankanın etiketi bu renkte görünür.</small></div>'}
+function pickedColor(){const x=$("bCol");return x&&x.dataset.set?x.value:""}
+function bindColorField(nameFn){const x=$("bCol");const prev=()=>{$("bColPrev").innerHTML=bankTagC(nameFn(),x.dataset.set?x.value:"")+(x.dataset.set?"":' <small class="hint">renksiz</small>')};bindColorField.prev=prev;
+  x.addEventListener("input",()=>{x.dataset.set="1";prev()});$("bColX").onclick=()=>{x.dataset.set="";prev()};prev()}
+function editBankColor(b){
+  openOv(b+" · etiket rengi",colorField(bankClr(b)),async()=>{const o=Object.assign({},S.ayar.bankRenk||{}),c=pickedColor();if(c)o[b]=c;else delete o[b];
+    await saveAyar({bankRenk:o});S.ayar.bankRenk=o;toast("Renk kaydedildi");render();return true});
+  bindColorField(()=>b);
+}
 function passF(c){return !c.syn&&(!S.fKind||kindOf(c)===S.fKind)&&(!S.fBank||bankOf(c)===S.fBank)&&(!S.fSrc||srcOf(c)===S.fSrc)}
 function fillFilters(all){
   const banks=[...new Set(all.map(bankOf).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"tr"));
@@ -1397,7 +1416,7 @@ function renderList(em,keys){
     const rr=rowOf(c.t),tp=rr?tipOf(rr):(c.t==="kart"?"kart":"diger");
     const tcls=tp==="kart"?(h.kart==="sanal"?"sanal":""):tp==="avans"?"avans":tp==="taksitli"?"avans":tp==="kredi"?"kredi":tp==="hesap"?"hesap":"acc";
     const tlab=tp==="kart"?(h.islem==="odeme"?"Kredi kartı":h.kart==="sanal"?"Sanal kart":"Ana kart"):tp==="diger"?(rr?rr.ad:"Hesap"):BTYPES[tp];
-    const tag=(h.islem==="odeme"?'<span class="tag pay">Ödeme</span>':"")+(rr&&rr.banka?'<span class="tag bank">'+esc(rr.banka)+"</span>":"")+'<span class="tag '+tcls+'">'+esc(tlab)+"</span>";
+    const tag=(h.islem==="odeme"?'<span class="tag pay">Ödeme</span>':"")+(rr&&rr.banka?bankTag(rr.banka):"")+'<span class="tag '+tcls+'">'+esc(tlab)+"</span>";
     return dh+'<button type="button" class="item'+(S.editId===h.id?" sel":"")+'" data-id="'+h.id+'"><span class="d">'+d+"."+m+'</span><span class="t"><div>'+esc(h.aciklama||(h.islem==="odeme"?"Ödeme":"Harcama"))+'</div><span class="tags">'+tag+(h.etiket?'<span class="tag cat">'+esc(h.etiket)+"</span>":"")+"</span><small>"+(h.islem==="odeme"?"Borçtan düştü":n>1?(c.i+1)+"/"+n+" taksit · toplam "+tl0(h.tutar)+" ₺":"Tek seferde")+'</small></span><span class="a'+(c.amt<0?" ref":"")+'">'+sgn2(c.amt)+"</span></button>"}).join("");
   const split=Object.keys(by).map(t=>"<span>"+esc(t)+" "+sgn0(by[t])+" ₺</span>").join("");
   $("list").innerHTML='<div class="list">'+html+'<div class="list-foot main"><span>'+(fOn?"Filtrelenenlerin toplamı ("+items.length+" kayıt)":"Eklenenlerin toplamı")+'</span><span class="num'+(tot<0?" ref":"")+'">'+sgn2(tot)+'</span></div><div class="list-foot split">'+split+'</div><div class="list-foot"><button type="button" class="clear" data-clearall="1">'+(fOn?"Filtredeki "+items.length+" satırı sil":AY[parseKey(S.selMonth).m]+" ayındaki tüm satırları sil")+"</button></div></div>";
@@ -1449,7 +1468,7 @@ function writeErr(e){toast(e&&e.code==="invalid_argument"?"Kaydedilemedi: bu gö
 
 let ovSave=null;
 function openOv(title,body,onSave){$("ovTitle").textContent=title;$("ovBody").innerHTML=body;ovSave=onSave;$("ov").hidden=false;const f=$("ovBody").querySelector("input");if(f)f.focus()}
-function closeOv(){$("ov").hidden=true;ovSave=null;$("ovBody").onclick=null;$("ovCancel").onclick=closeOv;$("ovForm").classList.remove("wide");const sb=$("ovForm").querySelector('button[type="submit"]');sb.hidden=false;sb.disabled=false;sb.textContent="Kaydet";$("ovCancel").textContent="Vazgeç"}
+function closeOv(){$("ov").hidden=true;ovSave=null;$("ovBody").onclick=null;$("ovBody").oninput=null;$("ovCancel").onclick=closeOv;$("ovForm").classList.remove("wide");const sb=$("ovForm").querySelector('button[type="submit"]');sb.hidden=false;sb.disabled=false;sb.textContent="Kaydet";$("ovCancel").textContent="Vazgeç"}
 
 let curView="plan";
 function show(view){curView=view;if(view==="odemeler")S._msc=null;document.body.dataset.view=view;const v={plan:"viewPlan",odemeler:"viewExp",varliklar:"viewVar",evrak:"viewEvr"},t={plan:"tabPlan",odemeler:"tabExp",varliklar:"tabVar",evrak:"tabEvr"};for(const k in v){$(v[k]).hidden=k!==view;$(t[k]).setAttribute("aria-selected",k===view)}render()}
@@ -1503,7 +1522,7 @@ $("tMonths").onclick=e=>{const b=e.target.closest("[data-tm]");if(b){S.tagMonth=
 $("tDash").onclick=e=>{const b=e.target.closest("[data-tagopen]");if(b){S.selMonth=S.tagMonth;go("odemeler")}};
 $("period").onclick=e=>{if(e.target.closest("#periodBtn")&&S.db)editPeriods()};
 $("bankAdd").onclick=()=>{if(S.db)addBank()};
-$("banks").onclick=async e=>{if(!S.db)return;
+$("banks").onclick=async e=>{if(!S.db)return;{const cb=e.target.closest("[data-bcol]");if(cb){editBankColor(cb.dataset.bcol);return}}
   const d=e.target.closest("[data-bdel]");if(d){if(!arm(d,"Emin misin?"))return;d.disabled=true;const b=d.dataset.bdel;try{await deleteRows(fixedRows().filter(r=>r.banka===b).map(r=>r.id),b);toast(b+" silindi")}catch(err){writeErr(err)}return}
   const a=e.target.closest("[data-badd]");if(a){editRow(null,a.dataset.badd);return}
   const r=e.target.closest("[data-row]");if(r)editRow(rowOf(r.dataset.row))};$("tabVar").onclick=()=>go("varliklar");$("tabEvr").onclick=()=>go("evrak");
@@ -1560,7 +1579,7 @@ fillTargets();resetForm();show(location.hash==="#odemeler"||location.hash==="#ha
   const db=await fzConnect();
   if(!db){$("tblWrap").innerHTML='<div class="state">Plan verileri bu görünümde açılamadı. Sayfayı claude.ai üzerinden, oturum açıkken aç.</div>';$("list").innerHTML='<div class="list"><div class="state">Ödemeler bu görünümde açılamadı.</div></div>';$("cards").innerHTML='<div class="mcard"><div class="state">Plan verileri bu görünümde açılamadı.</div></div>';return}
   S.db=db;
-  db.doc("ayarlar/genel").onSnapshot(s=>{if(s.exists){const v=s.data();S.ayarRaw=v;S.ayar={maas:Number(v.maas)||83000,kesimGunu:Number(v.kesimGunu)||2,zamAyi:v.zamAyi||"",zamOrani:Number(v.zamOrani)||0,zamliMaas:Number(v.zamliMaas)||0,bitisAyi:v.bitisAyi||"",tazminat:Number(v.tazminat)||0,maasKaydir:v.maasKaydir!==false,maasAy:(v.maasAy&&typeof v.maasAy==="object")?v.maasAy:{},kapanis:(v.kapanis&&typeof v.kapanis==="object")?v.kapanis:{},etiketler:Array.isArray(v.etiketler)?v.etiketler:[]}}syncTarget();if($("fTag").value!=="__new")fillTags($("fTag").value);render()},()=>{});
+  db.doc("ayarlar/genel").onSnapshot(s=>{if(s.exists){const v=s.data();S.ayarRaw=v;S.ayar={maas:Number(v.maas)||83000,kesimGunu:Number(v.kesimGunu)||2,zamAyi:v.zamAyi||"",zamOrani:Number(v.zamOrani)||0,zamliMaas:Number(v.zamliMaas)||0,bitisAyi:v.bitisAyi||"",tazminat:Number(v.tazminat)||0,maasKaydir:v.maasKaydir!==false,maasAy:(v.maasAy&&typeof v.maasAy==="object")?v.maasAy:{},kapanis:(v.kapanis&&typeof v.kapanis==="object")?v.kapanis:{},bankRenk:(v.bankRenk&&typeof v.bankRenk==="object")?v.bankRenk:{},etiketler:Array.isArray(v.etiketler)?v.etiketler:[]}}syncTarget();if($("fTag").value!=="__new")fillTags($("fTag").value);render()},()=>{});
   db.doc("plan/odemeler").onSnapshot(s=>{S.plan=s.exists?s.data():{satirlar:[]};S.loaded.plan=true;render()},()=>{S.loaded.plan=true;render()});
   db.collection("varliklar").onSnapshot(q=>{S.raw["varliklar"]=q.docs.map(d=>[d.id,d.data()]);S.vars=q.docs.map(d=>Object.assign({id:d.id},d.data())).sort((a,b)=>(a.sira||99)-(b.sira||99)||(a.ad||"").localeCompare(b.ad||"","tr"));S.loaded.vars=true;renderVar()},()=>{S.loaded.vars=true;renderVar()});
   db.doc("fiyatlar/altin").onSnapshot(s=>{S.fiyat=s.exists?s.data():{};renderVar()},()=>{});
