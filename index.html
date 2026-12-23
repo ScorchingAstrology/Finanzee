@@ -699,7 +699,7 @@ const tgt=h=>h.hedef||"kart";
 const salEntries=()=>S.maaslar.slice().sort((a,b)=>a.ay<b.ay?-1:a.ay>b.ay?1:0);
 /* gross → net (Turkish payroll, approx.): SGK %14 + işsizlik %1, cumulative income tax brackets,
    minimum-wage tax and stamp exemptions. 2026 figures; later years scaled by an assumed yearly increase. */
-const VERGI={yil:2026,dilim:[190000,400000,1500000,5300000],oran:[.15,.20,.27,.35,.40],asgari:33030,artis:{2027:28.4,2028:21,2029:16},sonra:16};
+const VERGI={yil:2026,dilim:[190000,400000,1500000,5300000],oran:[.15,.20,.27,.35,.40],asgari:33030,artis:{2027:30.08,2028:21,2029:16},sonra:16};
 function vergiKat(y){let f=1;for(let i=VERGI.yil+1;i<=y;i++)f*=1+((VERGI.artis[i]??VERGI.sonra)/100);for(let i=VERGI.yil;i>y;i--)f/=1+((VERGI.artis[i]??VERGI.sonra)/100);return f}
 function gvTax(x,f){let t=0,prev=0;const lim=VERGI.dilim.map(v=>v*f).concat(Infinity);for(let i=0;i<lim.length;i++){if(x>prev)t+=(Math.min(x,lim[i])-prev)*VERGI.oran[i];prev=lim[i]}return t}
 function netFromGross(y,gs){const f=vergiKat(y),asg=VERGI.asgari*f,tav=asg*7.5,a=asg*.85;let cum=0,net=0;
